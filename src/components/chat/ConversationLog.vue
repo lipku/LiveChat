@@ -65,7 +65,7 @@ onMounted(scrollToBottom)
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px;
+  padding: 12px 0 0;
   overflow-y: auto;
   max-height: 380px;
   min-height: 160px;

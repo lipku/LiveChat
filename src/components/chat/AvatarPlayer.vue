@@ -1,5 +1,10 @@
 <template>
-  <el-card class="avatar-player" :body-style="{ padding: '0' }">
+  <el-card
+    class="avatar-player"
+    :class="{ 'is-flat': flat }"
+    :shadow="flat ? 'never' : 'always'"
+    :body-style="{ padding: '0' }"
+  >
     <div class="avatar-player__stage" :class="{ 'is-live': connected }">
       <audio ref="audioElement" autoplay :muted="muted" />
       <video ref="videoElement" v-show="connected" autoplay playsinline :muted="muted" />
@@ -21,7 +26,7 @@
         </p>
       </template>
     </div>
-    <div class="avatar-player__footer">
+    <div v-if="!flat" class="avatar-player__footer">
       <el-tag :type="connected ? 'success' : 'info'" size="small">
         {{ connected ? '已连接' : '未连接' }}
       </el-tag>
@@ -50,8 +55,10 @@ const props = withDefaults(
     previewCaption?: string
     /** 本地静音预览（不影响服务端） */
     muted?: boolean
+    /** 嵌入页面面板时去掉卡片外框与底部状态栏 */
+    flat?: boolean
   }>(),
-  { previewSrc: '', previewCaption: '', muted: false },
+  { previewSrc: '', previewCaption: '', muted: false, flat: false },
 )
 
 const emit = defineEmits<{
@@ -212,6 +219,11 @@ defineExpose({ start, stop, connected, speaking, sessionId })
 <style scoped>
 .avatar-player {
   overflow: hidden;
+}
+.avatar-player.is-flat {
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
 }
 
 .avatar-player__stage {

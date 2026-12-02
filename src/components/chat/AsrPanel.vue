@@ -98,6 +98,9 @@ async function send() {
   flex-direction: column;
   gap: 12px;
 }
+.asr-panel .panel-heading {
+  margin-bottom: 0;
+}
 .asr-actions {
   display: flex;
   align-items: center;

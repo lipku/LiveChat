@@ -13,17 +13,25 @@
     </PageTitle>
 
     <div class="runtime-layout">
-      <!-- 主列：连接配置 + 画面 + 状态 -->
+      <!-- 主列：舞台（连接配置 + 画面 + 状态 + 字幕） -->
       <div class="runtime-main">
-        <section class="panel control-panel">
-          <div class="panel-heading">
+        <section class="panel stage-panel">
+          <div class="panel-heading stage-heading">
             <div>
-              <h2>连接配置</h2>
-              <p>形象 / 动作编排与服务地址</p>
+              <h2>数字人画面</h2>
+              <p>形象选择、实时画面与会话状态</p>
             </div>
-            <span class="status-pill" :class="conversation.connected ? 'live' : 'draft'">
-              <i />{{ conversation.connected ? '会话运行中' : '待连接' }}
-            </span>
+            <el-button
+              v-if="!conversation.connected"
+              type="primary"
+              :loading="connecting"
+              @click="handleConnect"
+            >
+              <el-icon><VideoPlay /></el-icon> 连接数字人
+            </el-button>
+            <el-button v-else type="danger" plain @click="handleDisconnect">
+              <el-icon><VideoPause /></el-icon> 断开连接
+            </el-button>
           </div>
 
           <div class="control-grid">
@@ -55,31 +63,17 @@
               </el-select>
             </div>
 
-            <div class="field">
-              <span class="field-label">预览声音</span>
+            <div class="field field--mute">
+              <span class="field-label">
+                预览声音
+                <em class="field-hint">戴耳机可减少回声</em>
+              </span>
               <el-switch v-model="muted" active-text="静音预览" style="height: 32px" />
-              <span class="field-hint">戴耳机可减少回声</span>
-            </div>
-
-            <div class="field field--action">
-              <span class="field-label">&nbsp;</span>
-              <el-button
-                v-if="!conversation.connected"
-                type="primary"
-                style="width: 100%"
-                :loading="connecting"
-                @click="handleConnect"
-              >
-                <el-icon><VideoPlay /></el-icon> 连接数字人
-              </el-button>
-              <el-button v-else type="danger" style="width: 100%" @click="handleDisconnect">
-                <el-icon><VideoPause /></el-icon> 断开连接
-              </el-button>
             </div>
           </div>
 
           <p class="control-hint">
-            当前服务：{{ settings.serviceLabel }}。修改服务地址或形象后需要重新连接。
+            当前服务：{{ settings.serviceLabel }} · 修改服务地址或形象后需要重新连接
           </p>
           <el-alert
             v-if="configDirty"
@@ -87,30 +81,31 @@
             :closable="false"
             show-icon
             title="连接期间配置已变更，请断开后重新连接以生效"
-            style="margin-top: 8px"
           />
+
+          <AvatarPlayer
+            ref="playerRef"
+            flat
+            class="stage-player"
+            :preview-src="previewThumbUrl"
+            :preview-caption="previewCaption"
+            :muted="muted"
+            @connected="handlePlayerConnected"
+            @disconnected="handlePlayerDisconnected"
+            @datachannel="conversation.onDatachannel"
+          />
+
+          <div class="stage-meta">
+            <span class="status-pill" :class="phaseClass"><i />{{ phaseLabel }}</span>
+            <template v-if="conversation.connected">
+              <span class="status-detail">
+                Session {{ conversation.sessionId.slice(0, 12) }}…
+                <template v-if="conversation.activeAvatarId"> · 当前角色 {{ conversation.activeAvatarId }}</template>
+              </span>
+              <span class="status-detail">对话记录 {{ conversation.messages.length }} 条</span>
+            </template>
+          </div>
         </section>
-
-        <AvatarPlayer
-          ref="playerRef"
-          :preview-src="previewThumbUrl"
-          :preview-caption="previewCaption"
-          :muted="muted"
-          @connected="handlePlayerConnected"
-          @disconnected="handlePlayerDisconnected"
-          @datachannel="conversation.onDatachannel"
-        />
-
-        <div class="status-strip">
-          <span class="status-pill" :class="phaseClass"><i />{{ phaseLabel }}</span>
-          <span v-if="conversation.connected" class="status-detail">
-            Session {{ conversation.sessionId.slice(0, 12) }}…
-            <template v-if="conversation.activeAvatarId"> · 当前角色 {{ conversation.activeAvatarId }}</template>
-          </span>
-          <span v-if="conversation.connected" class="status-detail">
-            对话记录 {{ conversation.messages.length }} 条
-          </span>
-        </div>
 
         <section v-if="conversation.connected" class="panel subtitle-panel">
           <div class="panel-heading">
@@ -374,9 +369,22 @@ watch(
   top: 16px;
 }
 
+.stage-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.stage-heading {
+  margin-bottom: 0;
+}
+.stage-heading > .el-button {
+  flex: none;
+  margin-top: 2px;
+}
+
 .control-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2.2fr) minmax(150px, 0.8fr) minmax(150px, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(180px, auto);
   gap: 12px;
   align-items: end;
 }
@@ -384,40 +392,50 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 .field-label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   font-size: 11px;
   font-weight: 600;
   color: var(--muted);
 }
 .field-hint {
   font-size: 10px;
+  font-style: normal;
+  font-weight: 400;
   color: #99a4b4;
 }
 .control-hint {
-  margin: 12px 0 0;
+  margin: 0;
   font-size: 11px;
   line-height: 1.6;
   color: #99a4b4;
 }
 
-.status-strip {
+.stage-player {
+  margin-top: 2px;
+}
+
+.stage-meta {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 2px 2px 0;
+  min-height: 22px;
+  padding: 0 2px;
 }
 .status-detail {
   font-size: 11px;
   color: var(--muted);
 }
 
-.subtitle-panel {
-  padding-bottom: 12px;
+.subtitle-panel .panel-heading {
+  margin-bottom: 10px;
 }
 .subtitle-box {
-  margin: 0 14px 4px;
   min-height: 44px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
@@ -435,6 +453,15 @@ watch(
   }
   .runtime-side {
     position: static;
+  }
+}
+
+@media (max-width: 760px) {
+  .stage-heading {
+    flex-direction: column;
+  }
+  .stage-heading > .el-button {
+    width: 100%;
   }
   .control-grid {
     grid-template-columns: 1fr;
