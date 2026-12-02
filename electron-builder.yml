@@ -10,15 +10,20 @@ mac:
   target:
     - dmg
     - zip
-  artifactName: "${name}-${version}-mac.${ext}"
+  artifactName: "${name}-${version}-mac-${arch}.${ext}"
   extendInfo:
     NSMicrophoneUsageDescription: LiveChat 需要使用麦克风进行语音识别
 win:
   target:
     - nsis
     - portable
-  artifactName: "${name}-${version}-win.${ext}"
+  artifactName: "${name}-${version}-win-${arch}.${ext}"
+# nsis 与 portable 都产出 .exe，分别命名避免互相覆盖
+nsis:
+  artifactName: "${name}-${version}-win-${arch}-setup.${ext}"
+portable:
+  artifactName: "${name}-${version}-win-${arch}-portable.${ext}"
 linux:
   target:
     - AppImage
-  artifactName: "${name}-${version}-linux.${ext}"
+  artifactName: "${name}-${version}-linux-${arch}.${ext}"

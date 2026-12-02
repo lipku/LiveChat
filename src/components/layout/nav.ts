@@ -11,6 +11,7 @@ export interface NavItem {
   path: string
   label: string
   icon: Component
+  /** 可选角标（如「商用版」），仅用于提示 */
   badge?: string
 }
 
@@ -28,7 +29,7 @@ export const NAV_GROUPS: NavGroup[] = [
     heading: '数字人引擎',
     items: [
       { path: '/avatars', label: '形象管理', icon: markRaw(Avatar) },
-      { path: '/actions', label: '动作编排', icon: markRaw(Switch) },
+      { path: '/actions', label: '动作编排', icon: markRaw(Switch), badge: '商用版' },
     ],
   },
   {

@@ -28,7 +28,9 @@
         >
           <el-icon :size="15"><component :is="item.icon" /></el-icon>
           <span>{{ item.label }}</span>
-          <span v-if="item.badge" class="nav-badge">{{ item.badge }}</span>
+          <span v-if="item.badge" class="nav-badge" :title="badgeHint(item.badge)">
+            {{ item.badge }}
+          </span>
           <i class="nav-status-dot" />
         </router-link>
       </div>
@@ -59,6 +61,14 @@ const conversation = useConversationStore()
 
 function isActive(path: string): boolean {
   return path === '/' ? route.path === '/' : route.path.startsWith(path)
+}
+
+/** 角标悬浮说明：写清「商用版」具体指什么，避免只看到两个字 */
+function badgeHint(badge: string): string {
+  if (badge === '商用版') {
+    return '实时切换形象属于商用能力：云服务已提供，本地引擎需为商用版 LiveTalking'
+  }
+  return badge
 }
 
 const connected = computed(() => conversation.connected)
