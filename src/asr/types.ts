@@ -18,6 +18,13 @@ export interface AsrSession {
   stop(): void
 }
 
+/** 连接测试结果（不录音，只校验地址/鉴权是否可用） */
+export interface AsrTestResult {
+  ok: boolean
+  message: string
+  latency_ms?: number
+}
+
 /** 从系统配置中抽取当前引擎所需参数（工厂使用） */
 export function asrConfigFromSettings(s: LiveChatSettings) {
   switch (s.asrEngine) {

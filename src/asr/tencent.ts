@@ -8,7 +8,7 @@
  *   - server_time 请求失败时回退本地时间（原实现会一直等待）。
  */
 
-import type { AsrConfig, AsrEvents, AsrSession } from './types'
+import type { AsrConfig, AsrEvents, AsrSession, AsrTestResult } from './types'
 import { errorText } from './types'
 import { WebRecorder } from './recorder'
 
@@ -57,7 +57,7 @@ async function getServerTime(): Promise<number> {
 }
 
 /** 构造签名原文与完整 wss 地址 */
-async function buildUrl(cfg: TencentConfig): Promise<string> {
+export async function buildTencentUrl(cfg: TencentConfig): Promise<string> {
   const now = Math.round(Date.now() / 1000)
   const timestamp = await getServerTime()
   const params: Record<string, string | number> = {
@@ -102,7 +102,7 @@ export class TencentSession implements AsrSession {
   private async connect() {
     let url: string
     try {
-      url = await buildUrl(this.cfg)
+      url = await buildTencentUrl(this.cfg)
     } catch (e) {
       this.events.onError?.(`腾讯云签名失败：${errorText(e)}`)
       return
@@ -150,14 +150,17 @@ export class TencentSession implements AsrSession {
       const part: string = result.voice_text_str || ''
       const sliceType: number = result.slice_type
 
+      // 腾讯云的 voice_text_str 是「当前这句话到目前为止的文本」（文档示例：
+      // slice_type=0 返回「实时」，slice_type=2 返回「实时语音识别」），
+      // 所以这里要整体替换，不能累加，否则中间结果和最终文本都会重复。
       if (sliceType === 0) {
         this.sentence = part
         if (part) this.events.onInterim?.(this.sentence)
       } else if (sliceType === 1) {
-        this.sentence += part
+        this.sentence = part
         if (this.sentence) this.events.onInterim?.(this.sentence)
       } else if (sliceType === 2) {
-        this.sentence += part
+        this.sentence = part
         const finalText = this.sentence.trim()
         this.sentence = ''
         if (finalText) this.events.onSentenceEnd?.(finalText)
@@ -212,4 +215,61 @@ export class TencentSession implements AsrSession {
 
 export function createTencent(cfg: TencentConfig, events: AsrEvents): AsrSession {
   return new TencentSession(cfg, events)
+}
+
+/** 连接测试：完成签名并等待服务端的第一条消息，返回鉴权结果 */
+export async function testTencent(cfg: TencentConfig): Promise<AsrTestResult> {
+  const started = Date.now()
+  if (!cfg.appId || !cfg.secretId || !cfg.secretKey) {
+    return { ok: false, message: '请先填写腾讯云 AppID / SecretID / SecretKey' }
+  }
+
+  let url: string
+  try {
+    url = await buildTencentUrl(cfg)
+  } catch (e) {
+    return { ok: false, message: `签名失败：${errorText(e)}` }
+  }
+
+  return new Promise((resolve) => {
+    let socket: WebSocket
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let settled = false
+    const finish = (ok: boolean, message: string) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      try {
+        socket?.close()
+      } catch {
+        // ignore
+      }
+      resolve({ ok, message, latency_ms: Date.now() - started })
+    }
+
+    try {
+      socket = new WebSocket(url)
+    } catch (e) {
+      resolve({ ok: false, message: `无法连接腾讯云 ASR：${errorText(e)}` })
+      return
+    }
+
+    timer = setTimeout(() => finish(false, '连接腾讯云 ASR 超时'), 10000)
+
+    socket.onmessage = (event) => {
+      let response: any
+      try {
+        response = JSON.parse(event.data as string)
+      } catch {
+        return
+      }
+      // 连上后服务端会先回一条鉴权结果
+      if (response.code === 0) finish(true, '鉴权成功，腾讯云 ASR 可用')
+      else finish(false, `鉴权失败：${response.message || response.code}`)
+    }
+    socket.onerror = () => finish(false, '连接腾讯云 ASR 失败（网络或跨域限制）')
+    socket.onclose = () => {
+      if (!settled) finish(false, '连接被服务器关闭')
+    }
+  })
 }

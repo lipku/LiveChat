@@ -63,13 +63,13 @@
               </el-select>
             </div>
 
-            <div class="field field--mute">
+            <!-- <div class="field field--mute">
               <span class="field-label">
                 预览声音
                 <em class="field-hint">戴耳机可减少回声</em>
               </span>
               <el-switch v-model="muted" active-text="静音预览" style="height: 32px" />
-            </div>
+            </div> -->
           </div>
 
           <p class="control-hint">
@@ -131,8 +131,8 @@
 
 <script setup lang="ts">
 import { computed, onActivated, ref, watch } from 'vue'
-import { useRoute, type LocationQuery } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { useRoute, onBeforeRouteLeave, type LocationQuery } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { VideoPause, VideoPlay } from '@element-plus/icons-vue'
 import PageTitle from '@/components/layout/PageTitle.vue'
 import AvatarPlayer from '@/components/chat/AvatarPlayer.vue'
@@ -328,6 +328,27 @@ function handleDisconnect() {
   conversation.onWebrtcDisconnected()
   playerRef.value?.stop()
 }
+
+// 对话进行中离开页面会中断当前会话：先提示，确认后自动断开并放行
+onBeforeRouteLeave(async () => {
+  if (!conversation.connected) return true
+  try {
+    await ElMessageBox.confirm(
+      '数字人对话仍在进行中，离开页面会断开当前连接。是否断开并离开？',
+      '请先断开数字人',
+      {
+        type: 'warning',
+        confirmButtonText: '断开并离开',
+        cancelButtonText: '留在本页',
+      },
+    )
+  } catch {
+    // 取消或关闭弹窗：留在本页
+    return false
+  }
+  handleDisconnect()
+  return true
+})
 
 onActivated(async () => {
   await Promise.allSettled([avatarsStore.fetchAll(), actionsStore.fetchAll()])

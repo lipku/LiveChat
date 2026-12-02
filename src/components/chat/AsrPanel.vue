@@ -43,7 +43,9 @@
         v-model="text"
         placeholder="也可以直接输入文字，回车发送"
         :disabled="!conversation.connected"
-        @keyup.enter="send"
+        @keydown.enter="onEnter"
+        @compositionstart="composing = true"
+        @compositionend="composing = false"
       >
         <template #append>
           <el-button :disabled="!text.trim() || !conversation.connected" @click="send">
@@ -55,6 +57,7 @@
 
     <p class="asr-footnote">
       当前引擎：{{ engineLabel }}；可在「系统配置 → ASR」中切换。
+      <template v-if="wakeWord">唤醒词「{{ wakeWord }}」只用于语音，文字输入直接发送。</template>
       <template v-if="settings.settings.interruptOnSpeech">数字人说话时，检测到新语句会自动打断。</template>
     </p>
   </section>
@@ -69,6 +72,8 @@ import { useSettingsStore } from '@/stores/settings'
 const conversation = useConversationStore()
 const settings = useSettingsStore()
 const text = ref('')
+/** 中文输入法组词中，回车用于选词而不是发送 */
+const composing = ref(false)
 
 const engineLabel = computed(() => {
   switch (settings.settings.asrEngine) {
@@ -89,6 +94,12 @@ async function send() {
   if (!value) return
   text.value = ''
   await conversation.sendText(value)
+}
+
+/** 中文输入法用回车确认候选词时不要误发 */
+function onEnter(e: KeyboardEvent) {
+  if (e.isComposing || composing.value) return
+  void send()
 }
 </script>
 

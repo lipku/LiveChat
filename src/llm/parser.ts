@@ -1,16 +1,28 @@
 /**
  * 流式回复解析：
  *   1. 第一行解析 AVATAR:<id>（没有则当作正文）；
- *   2. 其余文本按标点分句，超长句按 Unicode 码点强制切分（云端单条 ≤200 字）。
+ *   2. 其余文本按标点分句：
+ *      - 句末标点（。！？；换行…）一定切；
+ *      - 逗号/顿号/冒号这类停顿在缓冲够长时也切，让数字人早点开口；
+ *   3. 超长句按 Unicode 码点强制切分（云端单条 ≤200 字）。
  */
 
-/** 流式分句只在这些「句末」标点处切分，避免逗号把一句话切得太碎 */
+/** 流式分句只在这些「句末」标点处切分 */
 const SENTENCE_END = new Set(['。', '！', '？', '；', '\n', '.', '!', '?', ';'])
+
+/**
+ * 语气停顿标点：不是句末，但缓冲够长时也切一刀，
+ * 否则「你好，今天…」要等整句说完才开口，首句延迟明显。
+ */
+const SOFT_BREAK = new Set(['，', '、', '：', ',', ':'])
+
+/** 软切的最小长度：太短的片段单独播报会显得破碎 */
+const SOFT_BREAK_MIN_CHARS = 8
 
 /** 超长句强制切分时可以参考的标点（含逗号/顿号） */
 const CUT_PUNCT = new Set([
   ...SENTENCE_END,
-  '，', '、', '：', ',', ':',
+  ...SOFT_BREAK,
 ])
 
 const EMOJI_RE = new RegExp(
@@ -128,7 +140,11 @@ export class ReplyParser {
       }
 
       this.body += ch
-      if (SENTENCE_END.has(ch)) {
+      const isEnd = SENTENCE_END.has(ch)
+      // 逗号/顿号/冒号：缓冲够长就先切出去，数字人不必等整句生成完再开口
+      const isSoftBreak =
+        !isEnd && SOFT_BREAK.has(ch) && this.body.trim().length >= SOFT_BREAK_MIN_CHARS
+      if (isEnd || isSoftBreak) {
         const sentence = this.body.trim()
         this.body = ''
         if (Array.from(sentence).length >= this.minChars) {

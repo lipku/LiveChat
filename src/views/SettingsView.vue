@@ -42,14 +42,21 @@
 
         <template v-else>
           <el-form-item label="云服务 API 地址">
-            <el-input v-model="form.cloudBaseUrl" placeholder="https://www.livetalking.top/api" />
+            <el-input v-model="form.cloudBaseUrl" :placeholder="DEFAULT_CLOUD_BASE" />
             <div class="form-hint">
               接口路径直接拼接在其后，例如
-              {{ (form.cloudBaseUrl || 'https://www.livetalking.top/api').replace(/\/+$/, '') }}/stream/offer
+              {{ (form.cloudBaseUrl || DEFAULT_CLOUD_BASE).replace(/\/+$/, '') }}/stream/offer
             </div>
           </el-form-item>
           <el-form-item label="Token">
             <el-input v-model="form.cloudToken" type="password" show-password placeholder="云平台申请的 x-token" />
+            <div class="form-hint">
+              还没有 Token？打开
+              <el-link type="primary" :href="cloudConsoleUrl" target="_blank" rel="noopener">
+                {{ cloudConsoleUrl }}
+              </el-link>
+              ，登录后在「数字人 → 我的 API Token」创建并复制到这里。
+            </div>
           </el-form-item>
           <el-form-item label="豆包音色">
             <el-select v-model="form.cloudTtsRefaudio" filterable allow-create clearable style="width: 100%" placeholder="服务端默认音色">
@@ -137,6 +144,9 @@
     <el-card style="margin-bottom: 14px">
       <template #header>
         <span><el-icon><Microphone /></el-icon> 语音识别（ASR）</span>
+        <el-button size="small" style="float: right" :loading="testingAsr" @click="handleTestAsr">
+          测试连接
+        </el-button>
       </template>
       <el-form :model="form" label-width="170px" style="max-width: 680px">
         <el-form-item label="识别引擎">
@@ -211,6 +221,16 @@
           <span class="switch-hint">数字人说话时检测到新语句是否自动打断</span>
         </el-form-item>
       </el-form>
+      <el-alert
+        v-if="asrTestResult"
+        :type="asrTestResult.ok ? 'success' : 'error'"
+        :title="asrTestResult.message"
+        :closable="false"
+        show-icon
+      />
+      <div v-else class="form-hint">
+        测试只校验识别服务地址 / 密钥是否可用（不录音、不申请麦克风），使用表单当前填写的内容，无需先保存。
+      </div>
     </el-card>
 
     <!-- 对话 -->
@@ -263,6 +283,7 @@ import { PROVIDERS } from '@/constants/providers'
 import { DOUBAO_VOICE_GROUPS } from '@/constants/doubaoVoices'
 import { testCloudConnection } from '@/api/cloud'
 import { listModels, testChat } from '@/llm/client'
+import { asrConfigFromSettings, testAsrConnection } from '@/asr'
 import type { LiveChatSettings } from '@/types'
 
 const settings = useSettingsStore()
@@ -270,12 +291,26 @@ const settings = useSettingsStore()
 const saving = ref(false)
 const testingCloud = ref(false)
 const testingLLM = ref(false)
+const testingAsr = ref(false)
 const fetchingModels = ref(false)
 const cloudTestResult = ref<{ ok: boolean; message: string } | null>(null)
 const llmTestResult = ref<{ ok: boolean; message: string } | null>(null)
+const asrTestResult = ref<{ ok: boolean; message: string } | null>(null)
 const modelOptions = ref<string[]>([])
 
 const form = reactive<LiveChatSettings>(clone(settings.settings))
+
+/** 云平台默认 API 地址（控制台页面 URL 由它推导） */
+const DEFAULT_CLOUD_BASE = 'https://www.livetalking.top/api'
+
+/** 云平台控制台地址：取 API 地址的源站，供「我的 API Token」入口使用 */
+const cloudConsoleUrl = computed(() => {
+  try {
+    return new URL(form.cloudBaseUrl || DEFAULT_CLOUD_BASE).origin
+  } catch {
+    return new URL(DEFAULT_CLOUD_BASE).origin
+  }
+})
 
 function clone(value: LiveChatSettings): LiveChatSettings {
   return JSON.parse(JSON.stringify(value)) as LiveChatSettings
@@ -357,6 +392,16 @@ async function handleTestLLM() {
     })
   } finally {
     testingLLM.value = false
+  }
+}
+
+async function handleTestAsr() {
+  testingAsr.value = true
+  asrTestResult.value = null
+  try {
+    asrTestResult.value = await testAsrConnection(asrConfigFromSettings(form))
+  } finally {
+    testingAsr.value = false
   }
 }
 

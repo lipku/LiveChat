@@ -44,8 +44,15 @@ interface TurnState {
 
 /** 云端 /stream/human 单条上限 200 字，留出余量 */
 const MAX_SENTENCE_CHARS = 190
-/** ASR 句末去抖：合并被 VAD 切碎的同一段话 */
-const UTTERANCE_DEBOUNCE_MS = 400
+/**
+ * datachannel 的 end 只代表「服务端把最后一段音频发出去了」，
+ * 客户端还要经过抖动缓冲和数字人尾帧才真正播完，这里留一点尾巴再切回聆听。
+ */
+const SPEAKING_TAIL_MS = 400
+/** 兜底估算：中文播报约 4 字/秒，用于服务端漏发 end 时推算还要说多久 */
+const SPEAKING_CHAR_MS = 320
+const WATCHDOG_MIN_MS = 5000
+const WATCHDOG_EXTRA_MS = 2000
 
 function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -72,13 +79,16 @@ export const useConversationStore = defineStore('conversation', () => {
   let abortController: AbortController | null = null
   let postChain: Promise<void> = Promise.resolve()
   let pendingSentences = 0
+  /** 已下发但服务端还没播完的文本字数，用于估算兜底超时 */
+  let pendingChars = 0
+  /** 服务端已 start 未 end 的播报段数量，用于过滤打断后残留的 end */
+  let openSegments = 0
   let streamDone = false
   let llmDone = false
   let currentTurn: TurnState | null = null
   let requestSeq = 0
   let watchdogTimer: ReturnType<typeof setTimeout> | null = null
-  let segmentBuffer = ''
-  let segmentTimer: ReturnType<typeof setTimeout> | null = null
+  let tailTimer: ReturnType<typeof setTimeout> | null = null
   let turns: Array<{ user: string; assistant: string }> = []
   /** ASR 会话代号：忽略旧会话迟到的回调 */
   let asrGen = 0
@@ -136,7 +146,8 @@ export const useConversationStore = defineStore('conversation', () => {
       onSentenceEnd: (text) => {
         if (gen !== asrGen) return
         interimText.value = ''
-        scheduleUtterance(text)
+        // ASR 自带 VAD，句末即一句话结束，直接进入对话，不再做二次去抖
+        void handleUtterance(text)
       },
       onError: (err) => {
         if (gen !== asrGen) return
@@ -157,11 +168,6 @@ export const useConversationStore = defineStore('conversation', () => {
 
   function stopListening() {
     asrGen += 1
-    if (segmentTimer) {
-      clearTimeout(segmentTimer)
-      segmentTimer = null
-    }
-    segmentBuffer = ''
     asr?.stop()
     asr = null
     micOn.value = false
@@ -171,22 +177,9 @@ export const useConversationStore = defineStore('conversation', () => {
     }
   }
 
-  function scheduleUtterance(text: string) {
-    const piece = text.trim()
-    if (!piece) return
-    segmentBuffer = segmentBuffer ? `${segmentBuffer} ${piece}` : piece
-    if (segmentTimer) clearTimeout(segmentTimer)
-    segmentTimer = setTimeout(() => {
-      segmentTimer = null
-      const combined = segmentBuffer.trim()
-      segmentBuffer = ''
-      if (combined) void handleUtterance(combined)
-    }, UTTERANCE_DEBOUNCE_MS)
-  }
-
   // ── 用户语句 ─────────────────────────────────────────────────
 
-  /** ASR 句末或文本输入统一入口 */
+  /** ASR 句末入口：唤醒词与「播报中是否打断」策略只作用于语音 */
   async function handleUtterance(raw: string) {
     const text = raw.trim()
     if (!text) return
@@ -211,9 +204,20 @@ export const useConversationStore = defineStore('conversation', () => {
     await runTurn(content)
   }
 
-  /** 文本输入框 */
+  /**
+   * 文本输入框：用户显式提交，视为明确指令。
+   * 因此不做唤醒词过滤（否则输入「你好」会被整句丢掉），
+   * 播报中也直接打断当前回复，而不是静默忽略。
+   */
   async function sendText(text: string) {
-    await handleUtterance(text)
+    const value = text.trim()
+    if (!value) return
+    if (!connected.value || !snapshot) {
+      ElMessage.warning('请先连接数字人')
+      return
+    }
+    if (busy.value) interruptActive()
+    await runTurn(value)
   }
 
   // ── LLM 回合 ─────────────────────────────────────────────────
@@ -282,9 +286,9 @@ export const useConversationStore = defineStore('conversation', () => {
       streamDone = true
       llmDone = true
       if (pendingSentences === 0) {
-        finishSpeaking()
+        scheduleFinishSpeaking()
       } else {
-        startWatchdog(turn.lastSentenceLen)
+        armWatchdog()
       }
     } catch (err: any) {
       if (seq !== requestSeq || controller.signal.aborted) return
@@ -301,6 +305,7 @@ export const useConversationStore = defineStore('conversation', () => {
     const isFirst = turn.sentCount === 0
     turn.sentCount += 1
     pendingSentences += 1
+    pendingChars += Array.from(text).length
 
     const payload = {
       sessionid: snapshot.sessionid,
@@ -317,6 +322,7 @@ export const useConversationStore = defineStore('conversation', () => {
       .catch((err) => {
         if (seq !== requestSeq) return
         pendingSentences = Math.max(0, pendingSentences - 1)
+        pendingChars = Math.max(0, pendingChars - Array.from(text).length)
         errorMessage.value = err?.message || '发送到数字人失败'
         ElMessage.error(errorMessage.value)
       })
@@ -325,8 +331,10 @@ export const useConversationStore = defineStore('conversation', () => {
   /** DataChannel 事件（由 AvatarPlayer 转发） */
   function onDatachannel(evt: DataChannelEvent) {
     if (evt.status === 'start') {
+      openSegments += 1
+      clearTail()
       isSpeaking.value = true
-      if (phase.value === 'thinking') phase.value = 'speaking'
+      if (phase.value !== 'connecting') phase.value = 'speaking'
       if (typeof evt.text === 'string' && evt.text) {
         liveSubtitle.value = evt.text
         if (typeof evt.avatarid === 'string' && evt.avatarid) {
@@ -346,25 +354,41 @@ export const useConversationStore = defineStore('conversation', () => {
     }
 
     if (evt.status === 'end') {
+      // doubao / azure 等引擎被打断时也会补发一个 end；没有 start 配对的 end
+      // 属于上一段的残留，直接扣减会把本回合的计数扣少，回答没播完就回到聆听
+      if (openSegments === 0) return
+      openSegments -= 1
+      const total = pendingSentences + 1
       pendingSentences = Math.max(0, pendingSentences - 1)
+      const endedChars =
+        typeof evt.text === 'string' && evt.text
+          ? Array.from(evt.text).length
+          : Math.ceil(pendingChars / Math.max(1, total))
+      pendingChars = Math.max(0, pendingChars - endedChars)
       if (typeof evt.text === 'string' && evt.text) liveSubtitle.value = evt.text
-      if (streamDone && pendingSentences === 0) finishSpeaking()
+
+      if (streamDone && pendingSentences === 0) {
+        scheduleFinishSpeaking()
+      } else {
+        armWatchdog()
+      }
     }
   }
 
   function finishSpeaking() {
     clearWatchdog()
-    isSpeaking.value = false
+    clearTail()
     const turn = currentTurn
-    if (turn) {
-      const reply = turn.replyText.trim()
-      if (reply) {
-        turns.push({ user: turn.userText, assistant: reply })
-        const window = Math.max(1, settingsStore.settings.memoryWindow)
-        if (turns.length > window) turns.splice(0, turns.length - window)
-      }
-      currentTurn = null
+    // 迟到的收尾（新回合已经接手）不要覆盖当前状态
+    if (!turn) return
+    isSpeaking.value = false
+    const reply = turn.replyText.trim()
+    if (reply) {
+      turns.push({ user: turn.userText, assistant: reply })
+      const window = Math.max(1, settingsStore.settings.memoryWindow)
+      if (turns.length > window) turns.splice(0, turns.length - window)
     }
+    currentTurn = null
     liveSubtitle.value = ''
     phase.value = micOn.value ? 'listening' : connected.value ? 'connected' : 'idle'
   }
@@ -382,9 +406,12 @@ export const useConversationStore = defineStore('conversation', () => {
   function resetTurnState() {
     abortCurrentStream()
     clearWatchdog()
+    clearTail()
     streamDone = false
     llmDone = false
     pendingSentences = 0
+    pendingChars = 0
+    openSegments = 0
     isSpeaking.value = false
     liveSubtitle.value = ''
     currentTurn = null
@@ -441,12 +468,17 @@ export const useConversationStore = defineStore('conversation', () => {
     }
   }
 
-  function startWatchdog(lastLen: number) {
+  /**
+   * 服务端迟迟不发 end（打断后 qwen/aliyun 系引擎不会补发）时的兜底：
+   * 按还没播完的剩余字数估算时长，期间每收到一个 end 都会重新计时。
+   */
+  function armWatchdog() {
     clearWatchdog()
-    const ms = Math.max(4000, lastLen * 300)
+    if (pendingSentences <= 0) return
+    const ms = Math.max(WATCHDOG_MIN_MS, pendingChars * SPEAKING_CHAR_MS + WATCHDOG_EXTRA_MS)
     watchdogTimer = setTimeout(() => {
       watchdogTimer = null
-      if (currentTurn) finishSpeaking()
+      if (currentTurn) scheduleFinishSpeaking()
     }, ms)
   }
 
@@ -454,6 +486,22 @@ export const useConversationStore = defineStore('conversation', () => {
     if (watchdogTimer) {
       clearTimeout(watchdogTimer)
       watchdogTimer = null
+    }
+  }
+
+  /** 播报收尾统一入口：数据通道的 end 早于客户端听完，留一点尾巴再切状态 */
+  function scheduleFinishSpeaking() {
+    clearTail()
+    tailTimer = setTimeout(() => {
+      tailTimer = null
+      finishSpeaking()
+    }, SPEAKING_TAIL_MS)
+  }
+
+  function clearTail() {
+    if (tailTimer) {
+      clearTimeout(tailTimer)
+      tailTimer = null
     }
   }
 

@@ -31,7 +31,7 @@ export function defaultSettings(): LiveChatSettings {
 
     asrEngine: 'funasr',
     wakeWord: '你好',
-    interruptOnSpeech: true,
+    interruptOnSpeech: false,
     funasrHost: 'localhost',
     funasrPort: 10095,
     funasrMode: '2pass',
