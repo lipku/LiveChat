@@ -1,0 +1,13 @@
+# Node / Frontend
+node_modules/
+dist/
+dist-electron/
+release/
+out/
+*.tsbuildinfo
+*.log
+
+# Editor / OS
+.DS_Store
+.vscode/
+.idea/

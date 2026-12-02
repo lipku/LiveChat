@@ -1,0 +1,182 @@
+/**
+ * 本地 LiveTalking 引擎接口客户端（形象管理 / 动作编排）
+ *
+ * 前端用设置里的 livetalking_base_url 直连引擎，与 postOffer 一致，
+ * 不经后端代理（LiveTalking 已开启 CORS）。云服务对应的实现在 cloud.ts，
+ * 两者由 lt_service.ts 按模式分派。
+ */
+
+import type { AdminAvatar, AvatarTask, MultiavatarAction, MultiavatarItem } from '@/types'
+
+function base(baseUrl: string): string {
+  return baseUrl.replace(/\/$/, '')
+}
+
+/** 统一处理 LiveTalking 的 {code, msg, data} 响应格式 */
+async function request<T>(baseUrl: string, path: string, init?: RequestInit): Promise<T> {
+  const resp = await fetch(`${base(baseUrl)}${path}`, init)
+
+  let data: any = null
+  try {
+    data = await resp.json()
+  } catch {
+    // 非 JSON 响应（如网关错误页），下面按 HTTP 状态报错
+  }
+
+  if (!resp.ok || !data || data.code !== 0) {
+    throw new Error(data?.msg || `请求失败 (HTTP ${resp.status})`)
+  }
+  return data.data as T
+}
+
+function jsonInit(method: string, payload: unknown): RequestInit {
+  return {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }
+}
+
+// ── 形象管理 ──────────────────────────────────────────────────
+
+export interface AvatarPayload {
+  avatar_id: string
+  name?: string
+  description?: string
+  model_type?: string
+}
+
+/** 更新形象：后端只接受名称与描述 */
+export interface AvatarUpdatePayload {
+  name?: string
+  description?: string
+}
+
+export async function listAvatars(baseUrl: string): Promise<AdminAvatar[]> {
+  const data = await request<{ avatars: AdminAvatar[] }>(baseUrl, '/api/avatar')
+  return data.avatars || []
+}
+
+/**
+ * 创建形象并触发生成任务（multipart：形象视频 + 元数据）。
+ * 后端 POST /api/avatar 会同时落库元数据（pending）并启动生成任务。
+ */
+export async function createAvatarWithVideo(
+  baseUrl: string,
+  form: FormData
+): Promise<{ avatar_id: string; task_id: string | null }> {
+  return request<{ avatar_id: string; task_id: string | null }>(baseUrl, '/api/avatar', {
+    method: 'POST',
+    body: form,
+  })
+}
+
+export async function updateAvatar(
+  baseUrl: string,
+  avatarId: string,
+  payload: AvatarUpdatePayload
+): Promise<void> {
+  await request(
+    baseUrl,
+    `/api/avatar/${encodeURIComponent(avatarId)}`,
+    jsonInit('PUT', payload)
+  )
+}
+
+export async function deleteAvatar(baseUrl: string, avatarId: string): Promise<void> {
+  await request(baseUrl, `/api/avatar/${encodeURIComponent(avatarId)}`, {
+    method: 'DELETE',
+  })
+}
+
+// ── 形象生成任务 ──────────────────────────────────────────────
+
+/**
+ * 查询任务状态。
+ * 网络/HTTP 异常直接抛出（调用方稍后重试）；任务已被清理时返回 null。
+ */
+export async function getAvatarTask(baseUrl: string, taskId: string): Promise<AvatarTask | null> {
+  const resp = await fetch(`${base(baseUrl)}/api/avatar/task/${encodeURIComponent(taskId)}`)
+  const data = await resp.json()
+  if (data.code !== 0) return null
+  return data.data as AvatarTask
+}
+
+/** 列出所有生成任务（用于刷新页面后恢复未完成的轮询） */
+export async function listAvatarTasks(baseUrl: string): Promise<AvatarTask[]> {
+  const data = await request<{ tasks: AvatarTask[] }>(baseUrl, '/api/avatar/tasks')
+  return data.tasks || []
+}
+
+// ── 动作编排 ──────────────────────────────────────────────────
+
+export interface MultiavatarPayload {
+  name: string
+  avatar_id: string
+  multiavatar_config: MultiavatarItem[]
+  description?: string
+}
+
+export async function listMultiavatar(baseUrl: string): Promise<MultiavatarAction[]> {
+  const data = await request<{ actions: MultiavatarAction[] }>(baseUrl, '/api/multiavatar')
+  return data.actions || []
+}
+
+export async function createMultiavatar(
+  baseUrl: string,
+  payload: MultiavatarPayload
+): Promise<number> {
+  const data = await request<{ id: number }>(baseUrl, '/api/multiavatar', jsonInit('POST', payload))
+  return data.id
+}
+
+export async function updateMultiavatar(
+  baseUrl: string,
+  id: number,
+  payload: MultiavatarPayload
+): Promise<void> {
+  await request(baseUrl, `/api/multiavatar/${id}`, jsonInit('PUT', payload))
+}
+
+export async function deleteMultiavatar(baseUrl: string, id: number): Promise<void> {
+  await request(baseUrl, `/api/multiavatar/${id}`, { method: 'DELETE' })
+}
+
+// ── 对话控制（直接驱动 LiveTalking）────────────────────────────
+
+export interface HumanPayload {
+  sessionid: string
+  text: string
+  /** echo：前端已完成 LLM，服务端只做 TTS 播报 */
+  type?: 'echo'
+  interrupt?: boolean
+  avatarid?: string
+  tts?: Record<string, unknown>
+}
+
+/** 发送一句文本让数字人播报 */
+export async function sendHuman(baseUrl: string, payload: HumanPayload): Promise<void> {
+  await request(baseUrl, '/human', jsonInit('POST', payload))
+}
+
+/** 打断当前播报 */
+export async function interruptTalk(baseUrl: string, sessionid: string): Promise<void> {
+  await request(baseUrl, '/interrupt_talk', jsonInit('POST', { sessionid }))
+}
+
+/** 查询是否在说话（本地引擎提供） */
+export async function isSpeaking(baseUrl: string, sessionid: string): Promise<boolean> {
+  const data = await request<boolean>(baseUrl, '/is_speaking', jsonInit('POST', { sessionid }))
+  return data === true
+}
+
+/** 触发自定义动作（动作素材 audiotype） */
+export async function setAudiotype(
+  baseUrl: string,
+  sessionid: string,
+  audiotype: number,
+  reinit = true,
+): Promise<void> {
+  await request(baseUrl, '/set_audiotype', jsonInit('POST', { sessionid, audiotype, reinit }))
+}
+

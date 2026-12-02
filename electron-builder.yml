@@ -1,0 +1,24 @@
+appId: com.livechat.base
+productName: LiveChat
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist
+  - dist-electron
+mac:
+  target:
+    - dmg
+    - zip
+  artifactName: "${name}-${version}-mac.${ext}"
+  extendInfo:
+    NSMicrophoneUsageDescription: LiveChat 需要使用麦克风进行语音识别
+win:
+  target:
+    - nsis
+    - portable
+  artifactName: "${name}-${version}-win.${ext}"
+linux:
+  target:
+    - AppImage
+  artifactName: "${name}-${version}-linux.${ext}"
