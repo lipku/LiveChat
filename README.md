@@ -1,6 +1,6 @@
 # LiveChat
 
-基于 [LiveTalking](https://github.com/lipku/LiveTalking) 的**纯前端**语音对话客户端（Web + Electron）。
+基于 [LiveTalking](https://github.com/lipku/LiveTalking) 的数字人语音对话客户端（Web + Electron）。
 
 - 麦克风采集 → 流式 ASR（FunASR / 腾讯云 / 阿里云 Fun-ASR）→ 文本
 - 浏览器直连 OpenAI 兼容大模型（流式）
