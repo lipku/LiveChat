@@ -1,6 +1,6 @@
 {
   "name": "livechat",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "基于 LiveTalking 的语音对话客户端",
   "main": "dist-electron/main.js",
   "scripts": {
