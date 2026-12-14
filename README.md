@@ -10,7 +10,7 @@
 
 ## 效果演示
 
-[![LiveChat 效果演示](./assets/livechat-demo-cover.jpg)](https://www.bilibili.com/video/BV1pok6zyEpx/)
+[![LiveChat 效果演示](./assets/livechat.png)](https://www.bilibili.com/video/BV1pok6zyEpx/)
 
 ▶ [在 B 站观看完整演示视频](https://www.bilibili.com/video/BV1pok6zyEpx/)
 
@@ -60,6 +60,8 @@ npm run type-check
 | 微信 | wxwubug (加群请备注) |
 | X | <https://x.com/livetalking_ai> |
 | Telegram | <https://t.me/livetalking> |
+| Bilibili | <https://space.bilibili.com/349778507> |
+| Youtube | <https://www.youtube.com/@lipku> |
 
 
 <img src="./assets/qrcode-wechat.jpg" align="middle" />
