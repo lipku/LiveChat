@@ -8,6 +8,12 @@
 - 通过 LLM 首行 `AVATAR:<id>` 在对话中自适应切换形象/动作
 - 支持本地 LiveTalking 与云服务两种模式
 
+## 效果演示
+
+[![LiveChat 效果演示](./assets/livechat-demo-cover.jpg)](https://www.bilibili.com/video/BV1pok6zyEpx/)
+
+▶ [在 B 站观看完整演示视频](https://www.bilibili.com/video/BV1pok6zyEpx/)
+
 ## 运行
 
 ```bash
@@ -46,3 +52,14 @@ npm run type-check
 - 浏览器直连外部服务，需对方允许跨域（LiveTalking 默认开启 CORS）。部分大模型供应商可能不允许浏览器跨域，此时无法「获取模型」或直接对话。
 - FunASR 需要另行启动 FunASR websocket 服务（默认端口 10095）。
 - 腾讯云 / 阿里云的密钥会下发到浏览器用于建立 WebSocket，请仅在可信设备上使用。
+
+---
+
+| 社区 | 链接 |
+|------|------|
+| 微信 | wxwubug (加群请备注) |
+| X | <https://x.com/livetalking_ai> |
+| Telegram | <https://t.me/livetalking> |
+
+
+<img src="./assets/qrcode-wechat.jpg" align="middle" />
